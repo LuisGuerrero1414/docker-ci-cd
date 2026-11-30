@@ -6,7 +6,14 @@
 
 set -eo pipefail
 
+if [ -f .env ]; then
+    set -a
+    source .env
+    set +a
+fi
+
 NEW_IMAGE="${1:-}"
+NEW_WEB_IMAGE="${2:-}"
 
 if [ -z "$NEW_IMAGE" ]; then
     echo "❌ Error: Debes especificar la nueva imagen como argumento."
@@ -14,10 +21,14 @@ if [ -z "$NEW_IMAGE" ]; then
     exit 1
 fi
 
+if [ -z "$NEW_WEB_IMAGE" ]; then
+    NEW_WEB_IMAGE="${NEW_IMAGE%-*}-web:${NEW_IMAGE##*:}"
+fi
+
 TIMESTAMP=$(date +"%Y%m%d_%H%M%S")
 BACKUP_DIR="./backups"
 BACKUP_FILE="${BACKUP_DIR}/db_backup_${TIMESTAMP}.sql"
-HEALTH_CHECK_URL="http://localhost:8080/health"
+HEALTH_CHECK_URL="http://localhost:${FORWARD_WEB_PORT:-8080}/health"
 MAX_ATTEMPTS=15
 SLEEP_SECONDS=2
 
@@ -28,7 +39,8 @@ echo "🚀 Iniciando despliegue hacia la imagen: $NEW_IMAGE"
 echo "=========================================================="
 
 # 1. Obtener la imagen actual en ejecución para rollback si es necesario
-PREVIOUS_IMAGE=$(docker compose images app --format "{{.Repository}}:{{.Tag}}" 2>/dev/null || echo "")
+PREVIOUS_IMAGE=$(docker inspect -f '{{.Config.Image}}' laravel_app 2>/dev/null || echo "")
+PREVIOUS_WEB_IMAGE=$(docker inspect -f '{{.Config.Image}}' laravel_web 2>/dev/null || echo "")
 if [ -z "$PREVIOUS_IMAGE" ] || [ "$PREVIOUS_IMAGE" = ":" ]; then
     PREVIOUS_IMAGE=${APP_IMAGE:-""}
 fi
@@ -55,6 +67,12 @@ rollback() {
         docker compose up -d app
     fi
 
+    if [ -n "$PREVIOUS_WEB_IMAGE" ]; then
+        echo "🔄 Restaurando imagen web anterior: $PREVIOUS_WEB_IMAGE"
+        export WEB_IMAGE="$PREVIOUS_WEB_IMAGE"
+        docker compose up -d web
+    fi
+
     if [ -f "$BACKUP_FILE" ]; then
         echo "🔄 Restaurando snapshot de base de datos desde $BACKUP_FILE..."
         docker compose exec -T db mysql -u"${DB_USERNAME:-laravel_user}" -p"${DB_PASSWORD:-laravel_pass}" "${DB_DATABASE:-laravel}" < "$BACKUP_FILE" || true
@@ -72,9 +90,16 @@ if ! docker pull "$NEW_IMAGE"; then
     exit 1
 fi
 
+echo "📥 Descargando nueva imagen web: $NEW_WEB_IMAGE..."
+if ! docker pull "$NEW_WEB_IMAGE"; then
+    echo "❌ Error al descargar la imagen web."
+    exit 1
+fi
+
 # 4. Actualizar contenedor con la nueva imagen
 echo "🔄 Levantando servicios con la nueva imagen..."
 export APP_IMAGE="$NEW_IMAGE"
+export WEB_IMAGE="$NEW_WEB_IMAGE"
 
 if ! docker compose up -d --remove-orphans; then
     echo "❌ Fallo al levantar los contenedores."

@@ -1,0 +1,16 @@
+services:
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+    volumes:
+      - ./:/var/www/html:delegated
+      - /var/www/html/vendor
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.nginx

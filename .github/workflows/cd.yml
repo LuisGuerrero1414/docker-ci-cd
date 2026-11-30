@@ -57,15 +57,64 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
+      - name: Build and Push Nginx Image
+        uses: docker/build-push-action@v5
+        with:
+          context: .
+          file: ./Dockerfile.nginx
+          push: true
+          tags: |
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-web:${{ github.sha }}
+            ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-web:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
   deploy:
-    name: Deploy to Server via SSH (Simulated)
+    name: Deploy to Self-hosted Server
     needs: build-and-push
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
+    permissions:
+      contents: read
+      packages: read
 
     steps:
-      - name: Simulated Deployment Step
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Prepare Deployment Environment
+        shell: bash
+        env:
+          APP_KEY: ${{ secrets.APP_KEY }}
+          DB_ROOT_PASSWORD: ${{ secrets.DB_ROOT_PASSWORD }}
+          DB_DATABASE: ${{ secrets.DB_DATABASE }}
+          DB_USERNAME: ${{ secrets.DB_USERNAME }}
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+          DB_EXTERNAL_PORT: ${{ secrets.DB_EXTERNAL_PORT }}
         run: |
-          echo "Simulando el despliegue en servidor..."
-          echo "La imagen fue construida y publicada con éxito en GHCR:"
-          echo "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
-          echo "Despliegue finalizado sin errores."
+          cat > .env <<EOF
+          APP_NAME=Laravel
+          APP_ENV=production
+          APP_KEY=${APP_KEY}
+          APP_DEBUG=false
+          APP_URL=${{ secrets.APP_URL || 'http://localhost:8080' }}
+          DB_DATABASE=${DB_DATABASE:-laravel}
+          DB_USERNAME=${DB_USERNAME:-laravel_user}
+          DB_PASSWORD=${DB_PASSWORD:-laravel_pass}
+          DB_ROOT_PASSWORD=${DB_ROOT_PASSWORD:-root_password}
+          DB_EXTERNAL_PORT=${DB_EXTERNAL_PORT:-3306}
+          FORWARD_WEB_PORT=${{ secrets.FORWARD_WEB_PORT || '8080' }}
+          EOF
+
+      - name: Deploy Published Images
+        shell: bash
+        run: |
+          export APP_IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          export WEB_IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-web:${{ github.sha }}"
+          bash ./deploy.sh "$APP_IMAGE" "$WEB_IMAGE"

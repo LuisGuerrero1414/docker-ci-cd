@@ -15,7 +15,7 @@ Route::get('/health', function () {
             'status' => 'ok',
             'db' => 'connected',
         ], 200);
-    } catch (\Throwable $e) {
+    } catch (Throwable $e) {
         return response()->json([
             'status' => 'error',
             'db' => 'disconnected',
@@ -23,4 +23,3 @@ Route::get('/health', function () {
         ], 500);
     }
 });
-

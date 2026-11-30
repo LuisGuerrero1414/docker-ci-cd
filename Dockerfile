@@ -20,6 +20,21 @@ RUN composer install \
     --optimize-autoloader
 
 # ==========================================
+# STAGE 1.5: Construir assets para la vista Blade
+# ==========================================
+FROM node:22-alpine AS assets
+
+WORKDIR /app
+
+COPY package.json package-lock.json* ./
+RUN npm install
+
+COPY vite.config.js ./
+COPY resources ./resources
+COPY public ./public
+RUN npm run build
+
+# ==========================================
 # STAGE 2: Imagen Final de Producción (PHP-FPM)
 # ==========================================
 FROM php:8.3-fpm-alpine
@@ -69,6 +84,9 @@ COPY . /var/www/html
 
 # Copiar dependencias de Composer desde el stage 'vendor'
 COPY --from=vendor /app/vendor /var/www/html/vendor
+
+# Copiar los assets compilados para que Laravel Vite pueda resolverlos
+COPY --from=assets /app/public/build /var/www/html/public/build
 
 # Copiar binario de Composer para tareas de artisan y scripts si fuese necesario
 COPY --from=vendor /usr/bin/composer /usr/bin/composer

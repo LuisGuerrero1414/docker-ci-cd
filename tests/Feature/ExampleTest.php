@@ -16,4 +16,15 @@ class ExampleTest extends TestCase
 
         $response->assertStatus(200);
     }
+
+    public function test_the_health_endpoint_reports_the_database_connection(): void
+    {
+        $response = $this->get('/health');
+
+        $response->assertOk();
+        $response->assertJson([
+            'status' => 'ok',
+            'db' => 'connected',
+        ]);
+    }
 }

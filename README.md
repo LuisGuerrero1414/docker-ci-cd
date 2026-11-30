@@ -56,3 +56,46 @@ If you discover a security vulnerability within Laravel, please send an e-mail t
 ## License
 
 The Laravel framework is open-sourced software licensed under the [MIT license](https://opensource.org/licenses/MIT).
+
+## Academic Deployment with Docker
+
+### Local development
+
+This project includes Docker Compose for a PHP-FPM, Nginx and MySQL stack.
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build
+```
+
+The application will be available at `http://localhost:8080`, and the health endpoint at `http://localhost:8080/health`.
+
+For production-style container startup:
+
+```bash
+docker compose up -d
+```
+
+The production Compose configuration uses immutable application and web images. Images are published to GHCR and must be selected with `APP_IMAGE` and `WEB_IMAGE`.
+
+### Free deployment on a personal PC
+
+The CD pipeline uses a GitHub Actions self-hosted runner. Register the runner on the Windows PC that will host Docker:
+
+1. Open the GitHub repository settings.
+2. Open **Actions > Runners > New self-hosted runner**.
+3. Select Windows and follow the registration commands.
+4. Ensure Docker Desktop with Docker Compose is installed and running.
+5. Forward port `8080` on the router if the application must be reachable outside the local network.
+
+Add these repository secrets under **Settings > Secrets and variables > Actions**:
+
+- `APP_KEY`
+- `APP_URL`
+- `DB_DATABASE`
+- `DB_USERNAME`
+- `DB_PASSWORD`
+- `DB_ROOT_PASSWORD`
+- `DB_EXTERNAL_PORT`
+- `FORWARD_WEB_PORT`
+
+The pipeline will build and publish the application and Nginx images to GHCR, then execute [deploy.sh](./deploy.sh) on the self-hosted runner.

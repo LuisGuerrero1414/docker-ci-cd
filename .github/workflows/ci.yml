@@ -67,3 +67,9 @@ jobs:
 
       - name: Execute Tests via PHPUnit
         run: ./vendor/bin/phpunit
+
+      - name: Build Laravel Docker Image
+        run: docker build -t laravel-app:test .
+
+      - name: Build Nginx Docker Image
+        run: docker build -t laravel-web:test -f Dockerfile.nginx .
