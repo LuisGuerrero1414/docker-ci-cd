@@ -84,7 +84,7 @@ The CD pipeline uses a GitHub Actions self-hosted runner. Register the runner on
 1. Open the GitHub repository settings.
 2. Open **Actions > Runners > New self-hosted runner**.
 3. Select Windows and follow the registration commands.
-4. Ensure Docker Desktop with Docker Compose is installed and running.
+4. Ensure PowerShell 7 (`pwsh`) and Docker Desktop with Docker Compose are installed and running.
 5. Forward port `8080` on the router if the application must be reachable outside the local network.
 
 Add these repository secrets under **Settings > Secrets and variables > Actions**:
@@ -98,4 +98,4 @@ Add these repository secrets under **Settings > Secrets and variables > Actions*
 - `DB_EXTERNAL_PORT`
 - `FORWARD_WEB_PORT`
 
-The pipeline will build and publish the application and Nginx images to GHCR, then execute [deploy.sh](./deploy.sh) on the self-hosted runner.
+The pipeline will build and publish the application and Nginx images to GHCR, then execute [deploy.ps1](./deploy.ps1) with PowerShell on the Windows self-hosted runner. The Bash-based [deploy.sh](./deploy.sh) remains available for manual deployment from Linux.

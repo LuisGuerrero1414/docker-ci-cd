@@ -72,7 +72,7 @@ jobs:
   deploy:
     name: Deploy to Self-hosted Server
     needs: build-and-push
-    runs-on: self-hosted
+    runs-on: [self-hosted, windows]
     permissions:
       contents: read
       packages: read
@@ -89,32 +89,51 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prepare Deployment Environment
-        shell: bash
+        shell: pwsh
         env:
           APP_KEY: ${{ secrets.APP_KEY }}
+          APP_URL: ${{ secrets.APP_URL }}
           DB_ROOT_PASSWORD: ${{ secrets.DB_ROOT_PASSWORD }}
           DB_DATABASE: ${{ secrets.DB_DATABASE }}
           DB_USERNAME: ${{ secrets.DB_USERNAME }}
           DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
           DB_EXTERNAL_PORT: ${{ secrets.DB_EXTERNAL_PORT }}
+          FORWARD_WEB_PORT: ${{ secrets.FORWARD_WEB_PORT }}
         run: |
-          cat > .env <<EOF
-          APP_NAME=Laravel
-          APP_ENV=production
-          APP_KEY=${APP_KEY}
-          APP_DEBUG=false
-          APP_URL=${{ secrets.APP_URL || 'http://localhost:8080' }}
-          DB_DATABASE=${DB_DATABASE:-laravel}
-          DB_USERNAME=${DB_USERNAME:-laravel_user}
-          DB_PASSWORD=${DB_PASSWORD:-laravel_pass}
-          DB_ROOT_PASSWORD=${DB_ROOT_PASSWORD:-root_password}
-          DB_EXTERNAL_PORT=${DB_EXTERNAL_PORT:-3306}
-          FORWARD_WEB_PORT=${{ secrets.FORWARD_WEB_PORT || '8080' }}
-          EOF
+          if ([string]::IsNullOrWhiteSpace($env:APP_KEY)) {
+            throw 'The APP_KEY repository secret is required.'
+          }
+
+          function ConvertTo-DotEnvValue([string] $Value) {
+            if ($Value.Contains("`n") -or $Value.Contains("`r")) {
+              throw 'Environment values must not contain newline characters.'
+            }
+
+            return '"' + $Value.Replace('\', '\\').Replace('"', '\"').Replace('$', '\$') + '"'
+          }
+
+          $settings = [ordered]@{
+            APP_NAME = 'Laravel'
+            APP_ENV = 'production'
+            APP_KEY = $env:APP_KEY
+            APP_DEBUG = 'false'
+            APP_URL = if ([string]::IsNullOrWhiteSpace($env:APP_URL)) { 'http://localhost:8080' } else { $env:APP_URL }
+            DB_DATABASE = if ([string]::IsNullOrWhiteSpace($env:DB_DATABASE)) { 'laravel' } else { $env:DB_DATABASE }
+            DB_USERNAME = if ([string]::IsNullOrWhiteSpace($env:DB_USERNAME)) { 'laravel_user' } else { $env:DB_USERNAME }
+            DB_PASSWORD = if ([string]::IsNullOrWhiteSpace($env:DB_PASSWORD)) { 'laravel_pass' } else { $env:DB_PASSWORD }
+            DB_ROOT_PASSWORD = if ([string]::IsNullOrWhiteSpace($env:DB_ROOT_PASSWORD)) { 'root_password' } else { $env:DB_ROOT_PASSWORD }
+            DB_EXTERNAL_PORT = if ([string]::IsNullOrWhiteSpace($env:DB_EXTERNAL_PORT)) { '3306' } else { $env:DB_EXTERNAL_PORT }
+            FORWARD_WEB_PORT = if ([string]::IsNullOrWhiteSpace($env:FORWARD_WEB_PORT)) { '8080' } else { $env:FORWARD_WEB_PORT }
+          }
+
+          $lines = foreach ($entry in $settings.GetEnumerator()) {
+            '{0}={1}' -f $entry.Key, (ConvertTo-DotEnvValue ([string] $entry.Value))
+          }
+          Set-Content -Path .env -Value $lines -Encoding utf8NoBOM
 
       - name: Deploy Published Images
-        shell: bash
+        shell: pwsh
         run: |
-          export APP_IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
-          export WEB_IMAGE="${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-web:${{ github.sha }}"
-          bash ./deploy.sh "$APP_IMAGE" "$WEB_IMAGE"
+          $env:APP_IMAGE = "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
+          $env:WEB_IMAGE = "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-web:${{ github.sha }}"
+          ./deploy.ps1 -NewImage $env:APP_IMAGE -NewWebImage $env:WEB_IMAGE
