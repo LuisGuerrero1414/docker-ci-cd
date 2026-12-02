@@ -89,7 +89,7 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Prepare Deployment Environment
-        shell: pwsh
+        shell: powershell
         env:
           APP_KEY: ${{ secrets.APP_KEY }}
           APP_URL: ${{ secrets.APP_URL }}
@@ -129,10 +129,11 @@ jobs:
           $lines = foreach ($entry in $settings.GetEnumerator()) {
             '{0}={1}' -f $entry.Key, (ConvertTo-DotEnvValue ([string] $entry.Value))
           }
-          Set-Content -Path .env -Value $lines -Encoding utf8NoBOM
+          $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
+          [System.IO.File]::WriteAllLines((Join-Path (Get-Location) '.env'), [string[]] $lines, $utf8WithoutBom)
 
       - name: Deploy Published Images
-        shell: pwsh
+        shell: powershell
         run: |
           $env:APP_IMAGE = "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}:${{ github.sha }}"
           $env:WEB_IMAGE = "${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}-web:${{ github.sha }}"
