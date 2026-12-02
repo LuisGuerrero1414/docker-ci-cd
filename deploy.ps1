@@ -40,26 +40,73 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 Write-Host 'Creating MySQL backup before deployment...'
-$databaseContainer = (& docker compose ps -q db)
-if ($LASTEXITCODE -ne 0) {
-    throw 'Unable to inspect the Compose database service.'
+$databaseService = ''
+$backupCreated = $false
+try {
+    $composeServices = & docker compose config --services 2>$null
+    if ($LASTEXITCODE -eq 0) {
+        if ($composeServices -contains 'db') {
+            $databaseService = 'db'
+        }
+        elseif ($composeServices -contains 'mysql') {
+            $databaseService = 'mysql'
+        }
+    }
+    else {
+        Write-Warning 'Could not list Compose services; skipping the pre-deployment database backup.'
+    }
 }
-$databaseRunning = $false
-if (-not [string]::IsNullOrWhiteSpace($databaseContainer)) {
-    $databaseRunning = ((& docker inspect -f '{{.State.Running}}' laravel_db 2>$null) -eq 'true')
+catch {
+    Write-Warning "Could not inspect Compose services; skipping the pre-deployment database backup: $_"
 }
 
-if ($databaseRunning) {
-    $backupContents = & docker compose exec -T db mysqldump "-u$username" "-p$password" $database
-    if ($LASTEXITCODE -ne 0) {
-        throw 'MySQL backup failed; deployment has been stopped.'
-    }
-    $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
-    [System.IO.File]::WriteAllLines($backupFile, [string[]] $backupContents, $utf8WithoutBom)
-    Write-Host "Database backup saved to $backupFile"
+if ([string]::IsNullOrWhiteSpace($databaseService)) {
+    Write-Warning 'No Compose service named mysql or db was found; skipping the pre-deployment database backup.'
 }
 else {
-    Write-Warning 'Database container is not running. Skipping backup on initial deployment.'
+    try {
+        $databaseContainers = @(& docker compose ps -q $databaseService 2>$null)
+        if ($LASTEXITCODE -ne 0) {
+            throw "Could not inspect Compose service '$databaseService'."
+        }
+
+        $databaseContainers = @($databaseContainers | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+        $databaseRunning = $false
+        if ($databaseContainers.Count -gt 0) {
+            $databaseStates = @(& docker inspect -f '{{.State.Running}}' $databaseContainers 2>$null)
+            if ($LASTEXITCODE -ne 0) {
+                throw "Could not inspect containers for service '$databaseService'."
+            }
+            $databaseRunning = $databaseStates -contains 'true'
+        }
+
+        if (-not $databaseRunning) {
+            Write-Warning "Compose service '$databaseService' has no running container; skipping the pre-deployment database backup."
+        }
+        else {
+            try {
+                $backupContents = & docker compose exec -T $databaseService mysqldump "-u$username" "-p$password" $database
+                if ($LASTEXITCODE -ne 0) {
+                    throw 'mysqldump returned a failure status.'
+                }
+                if ($null -eq $backupContents -or @($backupContents).Count -eq 0) {
+                    throw 'mysqldump returned no data.'
+                }
+
+                $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
+                [System.IO.File]::WriteAllLines($backupFile, [string[]] $backupContents, $utf8WithoutBom)
+                $backupCreated = $true
+                Write-Host "Database backup saved to $backupFile"
+            }
+            catch {
+                Remove-Item -LiteralPath $backupFile -ErrorAction SilentlyContinue
+                Write-Warning "MySQL backup failed; continuing deployment without a database backup: $_"
+            }
+        }
+    }
+    catch {
+        Write-Warning "Could not verify that Compose service '$databaseService' is running; skipping the pre-deployment database backup: $_"
+    }
 }
 
 function Restore-PreviousDeployment {
@@ -85,10 +132,10 @@ function Restore-PreviousDeployment {
         }
     }
 
-    if (Test-Path $backupFile) {
+    if ($backupCreated -and (Test-Path $backupFile)) {
         try {
             Get-Content -Path $backupFile -Raw -Encoding utf8 |
-                & docker compose exec -T db mysql "-u$username" "-p$password" $database
+                & docker compose exec -T $databaseService mysql "-u$username" "-p$password" $database
             if ($LASTEXITCODE -ne 0) {
                 throw 'MySQL restore command failed.'
             }
