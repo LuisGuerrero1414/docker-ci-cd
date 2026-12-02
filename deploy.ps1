@@ -50,11 +50,12 @@ if (-not [string]::IsNullOrWhiteSpace($databaseContainer)) {
 }
 
 if ($databaseRunning) {
-    & docker compose exec -T db mysqldump "-u$username" "-p$password" $database |
-        Set-Content -Path $backupFile -Encoding utf8NoBOM
+    $backupContents = & docker compose exec -T db mysqldump "-u$username" "-p$password" $database
     if ($LASTEXITCODE -ne 0) {
         throw 'MySQL backup failed; deployment has been stopped.'
     }
+    $utf8WithoutBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllLines($backupFile, [string[]] $backupContents, $utf8WithoutBom)
     Write-Host "Database backup saved to $backupFile"
 }
 else {
@@ -126,7 +127,7 @@ try {
     $healthy = $false
     for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
         try {
-            $response = Invoke-WebRequest -Uri $healthCheckUrl -TimeoutSec 5
+            $response = Invoke-WebRequest -Uri $healthCheckUrl -TimeoutSec 5 -UseBasicParsing
             if ($response.StatusCode -eq 200) {
                 Write-Host "Health check passed: $($response.Content)"
                 $healthy = $true
