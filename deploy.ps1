@@ -159,8 +159,32 @@ try {
     Write-Host 'Starting updated Compose services...'
     Invoke-Docker @('compose', 'up', '-d', '--remove-orphans')
 
-    Write-Host 'Running Laravel database migrations...'
-    Invoke-Docker @('compose', 'exec', '-T', 'app', 'php', 'artisan', 'migrate', '--force')
+    if ([string]::IsNullOrWhiteSpace($databaseService)) {
+        throw 'No Compose service named mysql or db is configured.'
+    }
+
+    Write-Host 'Waiting for MySQL and running Laravel database migrations...'
+    $migrationSucceeded = $false
+    $migrationFailure = $null
+    for ($attempt = 1; $attempt -le 12; $attempt++) {
+        try {
+            Invoke-Docker @('compose', 'exec', '-T', $databaseService, 'mysqladmin', 'ping', '-h', '127.0.0.1', '--silent')
+            Invoke-Docker @('compose', 'exec', '-T', 'app', 'php', 'artisan', 'migrate', '--force')
+            $migrationSucceeded = $true
+            break
+        }
+        catch {
+            $migrationFailure = $_
+            Write-Warning "MySQL readiness or migration attempt $attempt/12 failed: $_"
+            if ($attempt -lt 12) {
+                Start-Sleep -Seconds 3
+            }
+        }
+    }
+
+    if (-not $migrationSucceeded) {
+        throw "MySQL did not become ready or migrations failed after 12 attempts: $migrationFailure"
+    }
 
     foreach ($cacheCommand in @('config:cache', 'route:cache', 'view:cache')) {
         try {
